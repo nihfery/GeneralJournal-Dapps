@@ -1,13 +1,13 @@
 import { Link, useNavigate } from "react-router-dom";
 import { ConnectKitButton, useModal } from "connectkit";
 import { useAccount } from "wagmi";
+import LogoJournX from "../assets/LogoJournX.svg"; // ✅ import svg
 
 export default function Navbar() {
   const { isConnected } = useAccount();
-  const { setOpen } = useModal(); // connectkit modal
+  const { setOpen } = useModal(); 
   const navigate = useNavigate();
 
-  // ✅ jika belum connect → buka modal
   const handleProtectedNav = (path: string) => {
     if (isConnected) {
       navigate(path);
@@ -25,10 +25,14 @@ export default function Navbar() {
     >
       <div className="px-6 h-full flex items-center justify-between">
         {/* Logo */}
-        <div className="flex items-center gap-2">
-          <span className="text-red-500 text-2xl font-bold">⚡</span>
-          <span className="text-xl font-bold tracking-wide">Journal DApp</span>
-        </div>
+        <Link to="/" className="flex items-center gap-2">
+          <img
+            src={LogoJournX}
+            alt="JournalX Logo"
+            className="h-12 w-15"
+ // ukuran logo svg
+          />
+        </Link>
 
         {/* Menu */}
         <nav className="hidden md:flex items-center gap-8 text-gray-200 text-sm font-medium">
