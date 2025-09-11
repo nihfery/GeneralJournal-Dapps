@@ -45,7 +45,7 @@ export default function Home() {
         </div>
         <div className="flex-1 flex justify-center">
           <img
-            src="https://cryptologos.cc/logos/ethereum-eth-logo.png"
+            src=""
             alt="Hero Illustration"
             className="w-80 h-80 object-contain drop-shadow-[0_0_20px_#ff0000]"
           />

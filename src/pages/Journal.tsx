@@ -1,25 +1,52 @@
-import { useState } from "react";
-import { useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { useState, useEffect } from "react";
+import { useWriteContract, useWaitForTransactionReceipt, useAccount } from "wagmi";
 import contractAbi from "../abi/JournalAccounting.json";
 
-const contractAddress = "0xe01A02c66b1685a9c4172b8F3357A9EA583F2b8A";
+const contractAddress = "0x8B2922C3ddf2711112679a4eB55368057271c12b";
 
 export default function Journal() {
   const [referenceNo, setReferenceNo] = useState("");
   const [attachment, setAttachment] = useState("");
-  const [accounts, setAccounts] = useState([
-    { no: "", name: "", debit: 0, credit: 0 },
-  ]);
+  const [accounts, setAccounts] = useState([{ no: "", name: "", debit: 0, credit: 0 }]);
   const [error, setError] = useState("");
   const [txHash, setTxHash] = useState<string | null>(null);
+  const [userId, setUserId] = useState<number | null>(null);
 
   const { writeContractAsync, isPending } = useWriteContract();
+  const { address } = useAccount();
 
   // ✅ Wait for receipt setelah txHash ada
-  const { data: receipt, isLoading: isWaitingReceipt } =
-    useWaitForTransactionReceipt({
-      hash: txHash as `0x${string}` | undefined,
-    });
+  const { data: receipt, isLoading: isWaitingReceipt } = useWaitForTransactionReceipt({
+    hash: txHash as `0x${string}` | undefined,
+  });
+
+  // 🔑 Pastikan user tersimpan di backend begitu wallet connect
+  // 🔑 Pastikan user tersimpan di backend begitu wallet connect
+  useEffect(() => {
+    const saveUser = async () => {
+      if (!address) return;
+      try {
+        const res = await fetch("http://localhost:5000/api/users", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ wallet_address: address.toLowerCase() }), // ⬅️ paksa lowercase
+        });
+        const data = await res.json();
+        if (data?.user?.id) {
+          setUserId(data.user.id);
+          console.log("✅ User saved, ID:", data.user.id);
+        } else {
+          console.error("❌ API response invalid:", data);
+          setError("⚠️ Failed to fetch user from backend.");
+        }
+      } catch (err) {
+        console.error("❌ Save user error:", err);
+        setError("⚠️ Could not connect to backend.");
+      }
+    };
+    saveUser();
+  }, [address]);
+
 
   const handleChange = (index: number, field: string, value: string | number) => {
     const newAccounts = [...accounts];
@@ -34,17 +61,15 @@ export default function Journal() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    const totalDebit = accounts.reduce(
-      (sum, a) => sum + Number(a.debit || 0),
-      0
-    );
-    const totalCredit = accounts.reduce(
-      (sum, a) => sum + Number(a.credit || 0),
-      0
-    );
+    const totalDebit = accounts.reduce((sum, a) => sum + Number(a.debit || 0), 0);
+    const totalCredit = accounts.reduce((sum, a) => sum + Number(a.credit || 0), 0);
 
     if (totalDebit !== totalCredit) {
       setError(`⚠️ Debit (${totalDebit}) must equal Credit (${totalCredit})`);
+      return;
+    }
+    if (!userId) {
+      setError("⚠️ User not recognized. Please connect wallet first.");
       return;
     }
 
@@ -66,16 +91,17 @@ export default function Journal() {
         ],
       });
 
-      setTxHash(hash); // simpan hash ke state
+      setTxHash(hash);
 
-      // 2️⃣ Simpan ke backend MySQL
+      // 2️⃣ Simpan ke backend (PostgreSQL via Prisma)
       await fetch("http://localhost:5000/api/journal", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          user_id: userId,
           reference_no: referenceNo,
           attachment,
-          tx_hash: hash, // cukup hash saja
+          tx_hash: hash,
           accounts,
         }),
       });
@@ -92,23 +118,15 @@ export default function Journal() {
     }
   };
 
-  const totalDebit = accounts.reduce(
-    (sum, a) => sum + Number(a.debit || 0),
-    0
-  );
-  const totalCredit = accounts.reduce(
-    (sum, a) => sum + Number(a.credit || 0),
-    0
-  );
+  const totalDebit = accounts.reduce((sum, a) => sum + Number(a.debit || 0), 0);
+  const totalCredit = accounts.reduce((sum, a) => sum + Number(a.credit || 0), 0);
 
   return (
     <div className="max-w-3xl mx-auto bg-gray-900/50 backdrop-blur-lg border border-white/10 rounded-lg p-6 mt-32">
       <h2 className="text-2xl font-bold mb-4">Post Journal Entry</h2>
 
       <form onSubmit={handleSubmit} className="space-y-4">
-        {error && (
-          <div className="p-3 bg-red-600/20 text-red-400 rounded">{error}</div>
-        )}
+        {error && <div className="p-3 bg-red-600/20 text-red-400 rounded">{error}</div>}
 
         <input
           className="w-full p-2 rounded bg-gray-800 border border-gray-700"
@@ -147,18 +165,14 @@ export default function Journal() {
                 className="p-2 rounded bg-gray-800 border border-gray-700"
                 placeholder="Debit"
                 value={acc.debit}
-                onChange={(e) =>
-                  handleChange(i, "debit", Number(e.target.value) || 0)
-                }
+                onChange={(e) => handleChange(i, "debit", Number(e.target.value) || 0)}
               />
               <input
                 type="number"
                 className="p-2 rounded bg-gray-800 border border-gray-700"
                 placeholder="Credit"
                 value={acc.credit}
-                onChange={(e) =>
-                  handleChange(i, "credit", Number(e.target.value) || 0)
-                }
+                onChange={(e) => handleChange(i, "credit", Number(e.target.value) || 0)}
               />
             </div>
           ))}
