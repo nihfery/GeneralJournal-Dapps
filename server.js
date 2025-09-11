@@ -1,94 +1,139 @@
+// server.js
 import express from "express";
-import mysql from "mysql2/promise";
 import cors from "cors";
+import { PrismaClient } from "@prisma/client";
 
 const app = express();
+const prisma = new PrismaClient();
+
 app.use(cors());
 app.use(express.json());
 
-// 🔗 Pool koneksi ke MySQL
-const db = await mysql.createPool({
-  host: "localhost",
-  user: "root",
-  password: "",
-  database: "journal_block", // pastikan sesuai
-});
-
 // ✅ Root check
 app.get("/", (req, res) => {
-  res.send("✅ Journal DApp API is running...");
+  res.send("✅ Journal DApp API with Prisma + PostgreSQL is running...");
 });
 
-// 1️⃣ Simpan journal
-app.post("/api/journal", async (req, res) => {
+/**
+ * 1️⃣ Buat/cek user berdasarkan wallet_address
+ * - Auto-create jika belum ada
+ * - Return existing jika sudah ada
+ */
+app.post("/api/users", async (req, res) => {
   try {
-    const { reference_no, attachment, tx_hash, accounts } = req.body;
+    const { wallet_address } = req.body;
 
-    const [result] = await db.query(
-      `INSERT INTO journal_entries (reference_no, attachment, tx_hash, created_at) 
-       VALUES (?, ?, ?, NOW())`,
-      [reference_no, attachment, tx_hash]
-    );
-
-    const journalId = result.insertId;
-
-    for (const acc of accounts) {
-      await db.query(
-        `INSERT INTO journal_details (journal_id, account_no, account_name, debit, credit) 
-         VALUES (?, ?, ?, ?, ?)`,
-        [journalId, acc.no, acc.name, acc.debit, acc.credit]
-      );
+    if (!wallet_address) {
+      return res.status(400).json({ error: "⚠️ wallet_address required" });
     }
 
-    res.json({ message: "✅ Journal saved to DB", journalId });
+    const user = await prisma.user.upsert({
+      where: { wallet_address: wallet_address.toLowerCase() },
+      update: {},
+      create: { wallet_address: wallet_address.toLowerCase() },
+    });
+
+    res.json({ message: "✅ User saved/checked", user });
   } catch (err) {
-    console.error("❌ DB Error:", err);
+    console.error("❌ User save error:", err);
     res.status(500).json({ error: "❌ Database error" });
   }
 });
 
-// 2️⃣ Ambil data journal (nested)
-app.get("/api/journal_block", async (req, res) => {
+/**
+ * 2️⃣ Simpan journal + detail accounts
+ */
+app.post("/api/journal", async (req, res) => {
   try {
-    const [rows] = await db.query(`
-      SELECT je.id, je.reference_no, je.attachment, je.tx_hash, je.created_at,
-             jd.id AS detail_id, jd.account_no, jd.account_name, jd.debit, jd.credit
-      FROM journal_entries je
-      LEFT JOIN journal_details jd ON je.id = jd.journal_id
-      ORDER BY je.created_at DESC
-    `);
+    const { user_id, reference_no, attachment, tx_hash, accounts } = req.body;
 
-    const journals = {};
-    rows.forEach((row) => {
-      if (!journals[row.id]) {
-        journals[row.id] = {
-          id: row.id,
-          reference_no: row.reference_no,
-          attachment: row.attachment,
-          tx_hash: row.tx_hash,
-          created_at: row.created_at,
-          details: [],
-        };
-      }
-      if (row.detail_id) {
-        journals[row.id].details.push({
-          id: row.detail_id,
-          account_no: row.account_no,
-          account_name: row.account_name,
-          debit: row.debit,
-          credit: row.credit,
-        });
-      }
+    if (!user_id) {
+      return res.status(400).json({ error: "⚠️ user_id required" });
+    }
+
+    // Buat JournalEntry + nested JournalDetail
+    const journal = await prisma.journalEntry.create({
+      data: {
+        user_id,
+        reference_no,
+        attachment,
+        tx_hash,
+        details: {
+          create: accounts.map((acc) => ({
+            account_no: acc.no,
+            account_name: acc.name,
+            debit: Number(acc.debit) || 0,
+            credit: Number(acc.credit) || 0,
+          })),
+        },
+      },
+      include: { details: true, user: true },
     });
 
-    res.json(Object.values(journals));
+    res.json({ message: "✅ Journal saved", journal });
+  } catch (err) {
+    console.error("❌ Error saving journal:", err);
+    res.status(500).json({ error: "❌ Failed to save journal" });
+  }
+});
+
+/**
+ * 3️⃣ Ambil semua journal (nested + user)
+ */
+app.get("/api/journal_block", async (req, res) => {
+  try {
+    const journals = await prisma.journalEntry.findMany({
+      include: { user: true, details: true },
+      orderBy: { created_at: "desc" },
+    });
+
+    res.json(journals);
   } catch (err) {
     console.error("❌ Fetch journal_block error:", err);
     res.status(500).json({ error: err.message });
   }
 });
 
+/**
+ * 4️⃣ Ambil journal berdasarkan user_id
+ */
+app.get("/api/journal_block/:user_id", async (req, res) => {
+  try {
+    const { user_id } = req.params;
+
+    const journals = await prisma.journalEntry.findMany({
+      where: { user_id: Number(user_id) },
+      include: { user: true, details: true },
+      orderBy: { created_at: "desc" },
+    });
+
+    res.json(journals);
+  } catch (err) {
+    console.error("❌ Fetch journal by user error:", err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ✅ Endpoint khusus Documentation
+app.get("/api/journal_block/:user_id", async (req, res) => {
+  try {
+    const { user_id } = req.params;
+
+    const journals = await prisma.journalEntry.findMany({
+      where: { user_id: Number(user_id) },
+      include: { user: true, details: true },
+      orderBy: { created_at: "desc" },
+    });
+
+    res.json(journals);
+  } catch (err) {
+    console.error("❌ Fetch journal by user error:", err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+
 // 🚀 Start server
 app.listen(5000, () =>
-  console.log("✅ Server running on http://localhost:5000")
+  console.log("✅ Server running with Prisma on http://localhost:5000")
 );

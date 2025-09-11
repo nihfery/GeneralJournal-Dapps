@@ -1,12 +1,36 @@
 import { Link, useNavigate } from "react-router-dom";
 import { ConnectKitButton, useModal } from "connectkit";
 import { useAccount } from "wagmi";
-import LogoJournX from "../assets/LogoJournX.svg"; // ✅ import svg
+import LogoJournX from "../assets/LogoJournX.svg";
+import { useEffect } from "react";
 
 export default function Navbar() {
-  const { isConnected } = useAccount();
-  const { setOpen } = useModal(); 
+  const { isConnected, address } = useAccount();
+  const { setOpen } = useModal();
   const navigate = useNavigate();
+
+  // ✅ Auto-create user ketika wallet connect
+  useEffect(() => {
+    const saveUser = async () => {
+      if (!address) return;
+      try {
+        const res = await fetch("http://localhost:5000/api/users", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ wallet_address: address.toLowerCase() }),
+        });
+        const data = await res.json();
+        if (data?.user?.id) {
+          console.log("✅ User synced, ID:", data.user.id);
+        } else {
+          console.error("❌ Invalid response:", data);
+        }
+      } catch (err) {
+        console.error("❌ Could not save user:", err);
+      }
+    };
+    if (isConnected) saveUser();
+  }, [isConnected, address]);
 
   const handleProtectedNav = (path: string) => {
     if (isConnected) {
@@ -30,7 +54,6 @@ export default function Navbar() {
             src={LogoJournX}
             alt="JournalX Logo"
             className="h-12 w-15"
- // ukuran logo svg
           />
         </Link>
 

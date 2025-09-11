@@ -1,0 +1,36 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id             Int              @id @default(autoincrement())
+  wallet_address String           @unique
+  journals       JournalEntry[]
+  created_at     DateTime         @default(now())
+}
+
+model JournalEntry {
+  id           Int              @id @default(autoincrement())
+  user         User             @relation(fields: [user_id], references: [id])
+  user_id      Int
+  reference_no String
+  attachment   String?
+  tx_hash      String
+  created_at   DateTime         @default(now())
+  details      JournalDetail[]
+}
+
+model JournalDetail {
+  id           Int    @id @default(autoincrement())
+  journal      JournalEntry @relation(fields: [journal_id], references: [id])
+  journal_id   Int
+  account_no   String
+  account_name String
+  debit        Float
+  credit       Float
+}
